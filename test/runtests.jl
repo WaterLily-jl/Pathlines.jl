@@ -50,7 +50,7 @@ end
         x_ref = x⁰
         Δt_total = 0f0
         for _ in 1:10
-            sim_step!(sim); sim.flow.Δt[end] = Δt  # enforce constant Δt
+            sim_step!(sim); sim.clock = WaterLily.Clock(sim.clock.t, sim.clock.it, Δt, sim.clock.Δt⁰)  # enforce constant Δt
             x_ref = Pathlines.departure(x_ref, sim.flow.u, sim.flow.u⁰, -Δt)
             Δt_total += Δt
         end

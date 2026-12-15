@@ -16,7 +16,7 @@ end
 function testParticles(mem=Array,N=96,T=Float32)
     CUDA.allowscalar(false)
     vortex = TGV(N;T,mem);
-    WaterLily.mom_step!(vortex.flow,vortex.pois);
+    sim_step!(vortex;remeasure=false);
     p = Particles(Int(1e6),vortex.flow.p;mem)
     update!(p,vortex);
     @btime update!($p,$vortex) samples=1 evals=10;

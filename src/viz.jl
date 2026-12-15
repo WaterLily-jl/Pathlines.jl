@@ -35,12 +35,12 @@ function _pathlines_setup(sim;
     Makie.image!(ax, (1, nx), (1, ny), ocanvas)
 
     function update_fn(sim)
-        # Δt[end-1] is used by Particles.update! — skip if sim hasn't stepped yet
-        length(sim.flow.Δt) < 2 && return
+        # Particles.update! moves over the last step, Δt⁰: skip if sim hasn't stepped yet
+        sim.clock.it < 1 && return
         update!(p, sim)
         copyto!(pos, p.position)
         copyto!(pos⁰, p.position⁰)
-        dt = Float32(sim.flow.Δt[end-1])
+        dt = Float32(sim.clock.Δt⁰)
         fade!(pc, dt*sim.U/sim.L)
         draw!(pc, pos, pos⁰, dt)
         Makie.notify(ocanvas)

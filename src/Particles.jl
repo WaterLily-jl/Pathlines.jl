@@ -29,7 +29,7 @@ Uses a 2nd-order Crank-Nicolson integrator (`departure`) and
 KernelAbstractions to run multi-threaded on CPUs and GPUs.
 """
 update!(p::Particles,sim::Simulation) = _update!(get_backend(p.age),64)(p.age,p.position,p.position⁰,
-    sim.flow.u⁰,sim.flow.u,sim.flow.Δt[end-1],p.life,p.lower,p.upper,ndrange=length(p.age))
+    sim.flow.u⁰,sim.flow.u,sim.clock.Δt⁰,p.life,p.lower,p.upper,ndrange=length(p.age))
 
 """
     departure(x, u⁰, u, dt)

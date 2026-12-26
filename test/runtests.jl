@@ -61,6 +61,12 @@ end
         @test err < 0.03
     end
 
+    @testset "Particles: bounds are the domain walls" begin
+        p = Particles(1, zeros(Float32, 18, 10))
+        @test p.lower == SA[0f0, 0f0]
+        @test p.upper == SA[16f0, 8f0]
+    end
+
     @testset "update!: particles stay in bounds" begin
         sim = tgv_sim()
         p = Particles(256, sim.flow.p; life=UInt(50))
@@ -180,6 +186,81 @@ end
         painted2 = filter(c -> c != bg, vec(canvas2))
         @test !isempty(painted2)
         @test all(c -> c.b > c.r, painted2)
+    end
+
+end
+
+@testset "PathlineTrails" begin
+
+    @testset "draw!: samples every 3fadetau/K of flow time, oldest first" begin
+        pt = PathlineTrails(1; K=3, fadetau=1)
+        @test draw!(pt, [SA[1f0, 0f0, 0f0]], [SA[0f0, 0f0, 0f0]], 1f0, 0f0)
+        @test !draw!(pt, [SA[2f0, 0f0, 0f0]], [SA[1f0, 0f0, 0f0]], 1f0, 0.5f0)
+        @test draw!(pt, [SA[3f0, 0f0, 0f0]], [SA[2f0, 0f0, 0f0]], 1f0, 1f0)
+        @test draw!(pt, [SA[5f0, 0f0, 0f0]], [SA[3f0, 0f0, 0f0]], 1f0, 2f0)
+        Pathlines.trace!(pt)
+        @test pt.points == Makie.Point3f[(1, 0, 0), (3, 0, 0), (3, 0, 0), (5, 0, 0)]
+        @test [c.alpha for c in pt.colors] ≈ [exp(-1), exp(-1), 1, 1]
+    end
+
+    @testset "draw!: a respawned particle starts a new trail" begin
+        pt = PathlineTrails(2; K=2, fadetau=2/3)
+        draw!(pt, [SA[1f0, 0f0, 0f0], SA[1f0, 1f0, 0f0]], [SA[0f0, 0f0, 0f0], SA[0f0, 1f0, 0f0]], 1f0, 0f0)
+        draw!(pt, [SA[5f0, 5f0, 5f0], SA[2f0, 1f0, 0f0]], [SA[5f0, 5f0, 5f0], SA[1f0, 1f0, 0f0]], 1f0, 1f0)
+        Pathlines.trace!(pt)
+        @test all(isnan, pt.points[1]) && pt.points[2] == Makie.Point3f(5, 5, 5)
+        @test pt.points[3:4] == Makie.Point3f[(1, 1, 0), (2, 1, 0)]
+    end
+
+    @testset "trace!: one trail per particle and image, coloured by speed" begin
+        red, blue = Makie.RGBAf(1, 0, 0, 1), Makie.RGBAf(0, 0, 1, 1)
+        pt = PathlineTrails(2, 2; K=2, fadetau=2/3, colormap=[red, blue], colorrange=(1, 3))
+        draw!(pt, [SA[10f0, 0f0, 0f0], SA[0.1f0, 1f0, 0f0]], [SA[0f0, 0f0, 0f0], SA[0f0, 1f0, 0f0]], 1f0, 0f0)
+        draw!(pt, [SA[20f0, 0f0, 0f0], SA[0.2f0, 1f0, 0f0]], [SA[10f0, 0f0, 0f0], SA[0.1f0, 1f0, 0f0]], 1f0, 1f0)
+        Pathlines.trace!(pt, (identity, x -> -x))
+        @test pt.points[1:2:end] == Makie.Point3f[(10, 0, 0), (0.1, 1, 0), (-10, 0, 0), (-0.1, -1, 0)]
+        @test pt.points[2:2:end] == Makie.Point3f[(20, 0, 0), (0.2, 1, 0), (-20, 0, 0), (-0.2, -1, 0)]
+        @test pt.colors[1:2:end] == [blue, red, blue, red]
+    end
+
+end
+
+@testset "Symmetry mirroring" begin
+
+    @testset "mirror: each cell and its images land on the cells viz! fills from it" begin
+        mirror_sym! = Base.get_extension(WaterLily, :WaterLilyMakieExt).mirror_sym!
+        n, sym = (4, 3, 2), (0, 1, 1)
+        src = reshape(collect(1:prod(n)), n)
+        dst = similar(src, Pathlines.mirror_size(n, sym))
+        mirror_sym!(dst, src, sym)
+        hit = CartesianIndex[]
+        for J in CartesianIndices(src), f in Pathlines.flips(sym)
+            x = Pathlines.mirror(SVector(Tuple(J) .- 0.5f0), n, f)
+            I = CartesianIndex(ceil.(Int, Tuple(x)))
+            @test dst[I] == src[J]
+            push!(hit, I)
+        end
+        @test sort(hit) == vec(CartesianIndices(dst))
+    end
+
+    @testset "_pathlines_setup: mirrored 3D trails keep a fixed size and follow a uniform flow" begin
+        sim = Simulation((16, 8, 8), (1, 0, 0), 8)
+        fig, ax, update_fn = Pathlines._pathlines_setup(sim; N=200, K=4, sym=(0, 1, 1))
+        @test ax isa Makie.Axis3
+        @test ax.limits[] == (0, 16, 0, 16, 0, 16)
+        plt = only(filter(p -> p isa Makie.LineSegments, ax.scene.plots))
+        for _ in 1:20
+            sim_step!(sim)
+            update_fn(sim)
+            @test length(plt[1][]) == 4*200*2*3
+        end
+        segs = [(p, q) for (p, q) in Iterators.partition(plt[1][], 2) if !isnan(p[1]) && !isnan(q[1])]
+        @test !isempty(segs)
+        @test all(((p, q),) -> q[1] > p[1] && q[2] ≈ p[2] && q[3] ≈ p[3], segs)
+        pts = filter(p -> !isnan(p[1]), plt[1][])
+        @test all(p -> all(0 .≤ p .≤ 16), pts)
+        @test count(p -> p[2] < 8, pts) == count(p -> p[2] > 8, pts)
+        @test count(p -> p[3] < 8, pts) == count(p -> p[3] > 8, pts)
     end
 
 end

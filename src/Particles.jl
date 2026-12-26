@@ -15,9 +15,8 @@ function Particles(N::Int,lower::SVector{D,T},upper::SVector{D,T};life=UInt(255)
     age = rand(UInt,N) .% life |> mem
     Particles{D,typeof(position),typeof(age)}(position, copy(position), age, lower, upper, life)
 end
-# Bounds in WaterLily coordinates: interior cells span [0.5, size-2.5] in each dimension
 Particles(N::Int,A::AbstractArray{T,D};life=UInt(255),mem=Array) where {D,T} =
-    Particles(N,SVector{D,T}(T(0.5) for _ in 1:D),SVector{D,T}(T(size(A,i))-T(2.5) for i in 1:D);life,mem)
+    Particles(N,zero(SVector{D,T}),SVector{D,T}(T(size(A,i)-2) for i in 1:D);life,mem)
 
 spawn(lower::SVector{D,T},upper::SVector{D,T}) where {D,T} = rand(SVector{D,T}).*(upper-lower)+lower
 

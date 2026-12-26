@@ -61,6 +61,12 @@ end
         @test err < 0.03
     end
 
+    @testset "Particles: bounds are the domain walls" begin
+        p = Particles(1, zeros(Float32, 18, 10))
+        @test p.lower == SA[0f0, 0f0]
+        @test p.upper == SA[16f0, 8f0]
+    end
+
     @testset "update!: particles stay in bounds" begin
         sim = tgv_sim()
         p = Particles(256, sim.flow.p; life=UInt(50))
@@ -180,6 +186,70 @@ end
         painted2 = filter(c -> c != bg, vec(canvas2))
         @test !isempty(painted2)
         @test all(c -> c.b > c.r, painted2)
+    end
+
+end
+
+@testset "PathlineTrails" begin
+
+    @testset "draw!: one segment per moved particle, coloured by speed" begin
+        red, blue = Makie.RGBAf(1, 0, 0, 1), Makie.RGBAf(0, 0, 1, 1)
+        pt = PathlineTrails(; colormap=[red, blue], colorrange=(1, 3))
+        pos⁰ = [SA[1f0, 1f0, 1f0], SA[2f0, 2f0, 2f0], SA[5f0, 5f0, 5f0]]
+        pos  = [SA[1.1f0, 1f0, 1f0], SA[2f0, 2f0, 12f0], SA[5f0, 5f0, 5f0]]
+        draw!(pt, pos, pos⁰, 1f0)
+        @test pt.points == Makie.Point3f[(1, 1, 1), (1.1, 1, 1), (2, 2, 2), (2, 2, 12)]
+        @test pt.colors == [red, red, blue, blue]
+    end
+
+    @testset "fade!: opacity scales by exp(-dt/τ), faint segments dropped" begin
+        pt = PathlineTrails(; fadetau=1/log(2))
+        draw!(pt, [SA[1f0, 0f0, 0f0]], [SA[0f0, 0f0, 0f0]], 1f0)
+        fade!(pt)
+        draw!(pt, [SA[2f0, 0f0, 0f0]], [SA[1f0, 0f0, 0f0]], 1f0)
+        @test [c.alpha for c in pt.colors] ≈ [0.5, 0.5, 1, 1]
+        fade!(pt, 7)
+        @test pt.points == Makie.Point3f[(1, 0, 0), (2, 0, 0)]
+        @test [c.alpha for c in pt.colors] ≈ [1/128, 1/128]
+    end
+
+end
+
+@testset "Symmetry mirroring" begin
+
+    @testset "mirror: each cell and its images land on the cells viz! fills from it" begin
+        mirror_sym! = Base.get_extension(WaterLily, :WaterLilyMakieExt).mirror_sym!
+        n, sym = (4, 3, 2), (0, 1, 1)
+        src = reshape(collect(1:prod(n)), n)
+        dst = similar(src, Pathlines.mirror_size(n, sym))
+        mirror_sym!(dst, src, sym)
+        hit = CartesianIndex[]
+        for J in CartesianIndices(src), f in Pathlines.flips(sym)
+            x = Pathlines.mirror(SVector(Tuple(J) .- 0.5f0), n, f)
+            I = CartesianIndex(ceil.(Int, Tuple(x)))
+            @test dst[I] == src[J]
+            push!(hit, I)
+        end
+        @test sort(hit) == vec(CartesianIndices(dst))
+    end
+
+    @testset "_pathlines_setup: mirrored 3D trails follow a uniform flow" begin
+        sim = Simulation((16, 8, 8), (1, 0, 0), 8)
+        fig, ax, update_fn = Pathlines._pathlines_setup(sim; N=200, sym=(0, 1, 1))
+        @test ax isa Makie.Axis3
+        @test ax.limits[] == (0, 16, 0, 16, 0, 16)
+        for _ in 1:5
+            sim_step!(sim)
+            update_fn(sim)
+        end
+        plt = only(filter(p -> p isa Makie.LineSegments, ax.scene.plots))
+        pts = plt[1][]
+        a, b = pts[1:2:end], pts[2:2:end]
+        @test !isempty(a)
+        @test all(p -> all(0 .≤ p .≤ 16), pts)
+        @test all(((p, q),) -> q[1] > p[1] && q[2] ≈ p[2] && q[3] ≈ p[3], zip(a, b))
+        @test count(p -> p[2] < 8, a) == count(p -> p[2] > 8, a)
+        @test count(p -> p[3] < 8, a) == count(p -> p[3] > 8, a)
     end
 
 end

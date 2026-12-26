@@ -86,6 +86,11 @@ function _rgba(c)
                 Float32(Makie.blue(c4)), 1f0)
 end
 
+@inline function _speed_color(cmap, lo, hi, speed)
+    t = clamp((speed - lo) / (hi - lo + 1f-6), 0f0, 1f0)
+    Makie.RGBAf(cmap[round(Int, t*(length(cmap)-1)) + 1])
+end
+
 @inline function _splat!(canvas, fi::Float32, fj::Float32,
                           color::Makie.RGBAf, px::Int, py::Int)
     i0 = floor(Int, fi);  i1 = i0 + 1
@@ -110,14 +115,10 @@ function _draw_segments!(canvas::Matrix{Makie.RGBAf}, pos, pos⁰,
                           cmap_colors, lo::Float32, hi::Float32,
                           sx::Float32, sy::Float32, dt::Float32)
     px, py = size(canvas)
-    ncmap  = length(cmap_colors)
     @inbounds @simd for k in eachindex(pos)
         p0, p1 = pos⁰[k], pos[k]
         dx, dy = p1[1]-p0[1], p1[2]-p0[2]
-        speed  = sqrt(dx*dx + dy*dy) / dt
-        t      = clamp((speed - lo) / (hi - lo + 1f-6), 0f0, 1f0)
-        cidx   = clamp(round(Int, t*(ncmap-1)) + 1, 1, ncmap)
-        color  = Makie.RGBAf(cmap_colors[cidx])
+        color  = _speed_color(cmap_colors, lo, hi, sqrt(dx*dx + dy*dy) / dt)
         pix_len = sqrt((dx*sx)^2 + (dy*sy)^2)
         nsteps  = max(1, ceil(Int, 2f0 * pix_len))
         inv_ns  = 1f0 / nsteps
